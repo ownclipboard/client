@@ -11,11 +11,14 @@ import { alertRequestError } from "../http";
 import { $alert } from "../components/ws-alert/ws-alert";
 import { login, loginWithCode, loginWithRecoveryCode, usernameExists } from "../services/auth.service";
 import { redirect } from "../functions";
+import { tookExpiredSession } from "../session";
 import AuthPanel from "../layouts/AuthPanel.vue";
 import Input from "../components/ui/Input.vue";
 import Button from "../components/ui/Button.vue";
 
 const $router = useRouter();
+// Asked once, on arrival: the api ended the last session, the user did not.
+const sessionExpired = ref(tookExpiredSession());
 const step = ref<"username" | "password" | "code" | "recover" | "recovered">("username");
 const usernameInput = ref<InstanceType<typeof Input>>();
 const passwordInput = ref<InstanceType<typeof Input>>();
@@ -199,6 +202,10 @@ const LEGACY_URL = "https://legacy.ownclipboard.com";
       <template v-else-if="step === 'recover'">Enter the recovery code you saved when you set it up.</template>
       <template v-else-if="step === 'recovered'">You're in. Two-factor is off.</template>
       <template v-else>Welcome back, <span class="font-medium text-fg">{{ form.username }}</span>.</template>
+    </p>
+
+    <p v-if="sessionExpired && step === 'username'" class="mt-4 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
+      Your session ended. Sign in to carry on.
     </p>
 
     <form v-if="step === 'username'" class="mt-8 space-y-4" @submit.prevent>

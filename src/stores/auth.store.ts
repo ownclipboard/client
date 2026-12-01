@@ -1,6 +1,6 @@
 import { computed, ref } from "vue";
 import { defineStore } from "pinia";
-import { $localStorage, $sessionStorage } from "./native";
+import { endSession } from "../session";
 import { type SubStat } from "../types/models.types";
 import type { components } from "../types/api";
 import { askToConfirm } from "../components/ConfirmHandler";
@@ -54,11 +54,7 @@ export const useAuthUser = defineStore("authUser", () => {
 
   /** Drop this browser's session and go back to the sign-in page. */
   function clearSession() {
-    $localStorage.remove("token");
-    $localStorage.remove("tabs");
-    $sessionStorage.remove("currentTab");
-
-    window.location.href = "/";
+    endSession();
   }
 
   /**

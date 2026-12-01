@@ -2,6 +2,20 @@ import axios from "axios";
 import config from "./config";
 import { $alert } from "./components/ws-alert/ws-alert";
 import { $localStorage } from "./stores/native";
+import { endSession } from "./session";
+
+/**
+ * Signing in is the one place a 401 is about what was typed rather than the
+ * session: these three answer it for a wrong password, a wrong code, or a
+ * challenge that has expired. They all run before a token exists, so the token
+ * check below would cover them on its own — they are named as well because a
+ * rule this broad should not rest on that staying true.
+ */
+const LOGIN_PATHS = ["auth/login", "auth/2fa", "auth/2fa/recover"];
+
+function isLoginRequest(url: string) {
+  return LOGIN_PATHS.includes(url.replace(/^\/+/, ""));
+}
 
 export const $http = axios.create({
   baseURL: config.serverUrl,
@@ -64,6 +78,23 @@ $http.interceptors.response.use((response) => {
   }
 
   return response.data;
+}, (error) => {
+  /**
+   * Every authenticated endpoint answers 401 for one reason: the token is
+   * missing or no longer valid. There is nothing to refresh — the api has no
+   * such endpoint and says none is needed — so the session is over and the only
+   * way on is a fresh sign-in. Leaving it to the caller instead strands the tab
+   * in an app where every later request fails the same way, each one toasting
+   * the same refusal.
+   *
+   * The error carries on to the caller either way: loading buttons still have a
+   * rejection to stop on, and swallowing it here would hand them a success.
+   */
+  if (error?.response?.status === 401 && $localStorage.get("token") && !isLoginRequest(error?.config?.url ?? "")) {
+    endSession({ expired: true });
+  }
+
+  return Promise.reject(error);
 });
 
 /**
