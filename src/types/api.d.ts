@@ -603,6 +603,12 @@ export interface paths {
          *     Logging in to a closed account (see `/account/close`) during its grace period reopens it,
          *     and the response says so with `reopened`. An account that owes a code is not reopened
          *     until that code is given.
+         *
+         *     **How long the token lasts.** A session expires after 30 days of not being used, and
+         *     every authenticated request pushes that out again, so a client in regular use never
+         *     has to log in a second time. The token itself is signed for 90 days, which is the one
+         *     deadline activity cannot move. There is no refresh endpoint and none is needed: keep
+         *     the token, send it, and treat a `401` as the only signal to log in again.
          */
         post: {
             parameters: {
@@ -8324,7 +8330,11 @@ export interface components {
             deviceName?: string;
         };
         LoginResponse: {
-            /** @description JWT to send in the `oc-token` header. Absent when a code is still owed. */
+            /**
+             * @description JWT to send in the `oc-token` header. Absent when a code is still owed.
+             *
+             *     Store it and keep using it. It is signed for 90 days, and the session behind it expires only after 30 days without a request, which every request resets. A `401` from any endpoint is what means log in again; nothing else does.
+             */
             token?: string;
             /** @enum {string|null} */
             plan?: "free" | "pro" | null;
