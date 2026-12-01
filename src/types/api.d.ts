@@ -4406,11 +4406,18 @@ export interface paths {
          *     launch, and again whenever Firebase rotates the token.
          *
          *     Safe to repeat: a token already stored is refreshed rather than duplicated.
-         *     Firebase issues one token per install, so registering a token that belonged to
-         *     another account moves it to this one instead of leaving both.
+         *
+         *     **Several accounts on one device.** Firebase issues one token per install, so by
+         *     default registering a token that belonged to another account moves it to this one
+         *     and the first account stops being notified. Send `multiAccount` to keep both: the
+         *     device then holds one registration per account and every notification carries the
+         *     `account` it is for, in its data payload. Only send it if the app routes on that
+         *     field, since otherwise it will be handed notifications for accounts it cannot
+         *     place. Register once per signed-in account, each with that account's own token.
          *
          *     The registration is tied to the session that made this call, so revoking that
          *     session from `account/sessions` also stops notifications reaching this device.
+         *     Signing out of one account never silences another on the same device.
          *     An account keeps at most 20 registrations; past that the least recently seen
          *     one is dropped.
          *
@@ -4430,7 +4437,8 @@ export interface paths {
                      * @example {
                      *       "token": "fK3h...",
                      *       "platform": "ios",
-                     *       "deviceName": "iPhone 15"
+                     *       "deviceName": "iPhone 15",
+                     *       "multiAccount": true
                      *     }
                      */
                     "application/json": components["schemas"]["PushRegisterBody"];
@@ -7013,6 +7021,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/client/v1/account": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who this token belongs to
+         * @description The account the `oc-token` was issued for. Call it once after a login to find out
+         *     whose token you were just handed: `auth/login` and `auth/qr/poll` return the token
+         *     alone, and after a QR login the device has no other way to know.
+         *
+         *     `publicId` is the account's stable identifier. It is the same value that push
+         *     notifications carry as `account` in their data payload, so an app holding several
+         *     signed-in accounts matches a notification to an account by comparing the two.
+         *
+         *     `plan` is read fresh here, so it is also how to tell whether an account that was
+         *     Pro still is. `email` is null when the account has none, and `emailVerified` is
+         *     false until a code sent to it has been used.
+         *
+         *     Calling this counts as using the session, so it also pushes back the 30 days of
+         *     inactivity after which the session is dropped. An app holding more than one account
+         *     should call it per account at launch for that reason: a session is kept alive by
+         *     being used, and an account that is signed in but never looked at is not being used.
+         *     It cannot be kept alive forever — the token's own 90 day expiry is the ceiling.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The account. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AccountResponse"];
+                    };
+                };
+                /** @description Missing or invalid `oc-token`. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ErrorResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/client/v1/account/set-plan": {
         parameters: {
             query?: never;
@@ -9034,6 +9106,23 @@ export interface components {
             /** @enum {string|null} */
             plan?: "free" | "pro" | null;
         };
+        /**
+         * @description The account a token belongs to.
+         *
+         *     `auth/login` and `auth/qr/poll` hand over a token and nothing else, so this is how a client learns whose token it is holding — the only way at all after a QR login, where the device never typed a username.
+         */
+        AccountResponse: {
+            username: string;
+            /** @description Stable public identifier of the account. The same value push notifications carry as `account`, which is how an app with several signed-in accounts routes one to the right place. */
+            publicId: string;
+            /** @description Null when the account has no email address. */
+            email: string | null;
+            /** @description False until a code sent to the address has been used. */
+            emailVerified: boolean;
+            joinedAt: string;
+            /** @enum {string} */
+            plan: "free" | "pro";
+        };
         SessionInfo: {
             /** @description Id to revoke the session with. */
             publicId: string;
@@ -9207,6 +9296,14 @@ export interface components {
             platform: "ios" | "android";
             /** @description What to call this device in the user's own list, e.g. "iPhone 15". */
             deviceName?: string;
+            /**
+             * @description Send true if this app keeps several accounts signed in at once.
+             *
+             *     Firebase issues one token per install, so by default a device holds one registration and registering moves it to the account that called, silencing the one before. With this set the device holds a registration per account and all of them are notified.
+             *
+             *     Only set it if the app routes on the `account` field every notification carries, since it will otherwise be handed notifications for accounts it cannot place. Register once per signed-in account, each with that account's own token.
+             */
+            multiAccount?: boolean;
         };
         PushRegisterResponse: {
             /** @description Devices this account now has registered. */
