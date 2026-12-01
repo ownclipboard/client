@@ -3,8 +3,8 @@
  * Sign in. Check the username exists, then the password, and for an account
  * that asks for one, a code from its authenticator before any token exists.
  */
-import { nextTick, onBeforeUnmount, reactive, ref } from "vue";
-import { useRouter } from "vue-router";
+import { computed, nextTick, onBeforeUnmount, reactive, ref } from "vue";
+import { useRoute, useRouter } from "vue-router";
 import { ArrowLeftIcon, ArrowRightIcon, ExclamationTriangleIcon, ShieldCheckIcon } from "@heroicons/vue/20/solid";
 import type { ILoadingButton } from "revue-components/vues/component-types";
 import { alertRequestError } from "../http";
@@ -12,13 +12,24 @@ import { $alert } from "../components/ws-alert/ws-alert";
 import { login, loginWithCode, loginWithRecoveryCode, usernameExists } from "../services/auth.service";
 import { redirect } from "../functions";
 import { tookExpiredSession } from "../session";
+import { activeAccount } from "../accounts";
 import AuthPanel from "../layouts/AuthPanel.vue";
 import Input from "../components/ui/Input.vue";
 import Button from "../components/ui/Button.vue";
 
 const $router = useRouter();
+const $route = useRoute();
+
+/**
+ * The same form, reached from inside the app to put a second account on this
+ * browser. Signing in adds to the list rather than replacing it, which the
+ * account the token turns out to belong to takes care of on its own.
+ */
+const adding = $route.name === "add-account";
+const addingTo = computed(() => activeAccount()?.username || "");
+
 // Asked once, on arrival: the api ended the last session, the user did not.
-const sessionExpired = ref(tookExpiredSession());
+const sessionExpired = ref(!adding && tookExpiredSession());
 const step = ref<"username" | "password" | "code" | "recover" | "recovered">("username");
 const usernameInput = ref<InstanceType<typeof Input>>();
 const passwordInput = ref<InstanceType<typeof Input>>();
@@ -29,8 +40,11 @@ const unknownUsername = ref("");
 
 // Dev convenience only: prefill from env, never in production builds.
 const form = reactive({
-  username: (import.meta.env.DEV && import.meta.env.VITE_APP_DEV_USERNAME) || "",
-  password: (import.meta.env.DEV && import.meta.env.VITE_APP_DEV_PASSWORD) || ""
+  // A named account comes from the switcher offering a way back into one the
+  // api has stopped accepting. The development prefill is skipped while adding:
+  // it holds the account already signed in, which is not the one being added.
+  username: String($route.query.username || "") || ((!adding && import.meta.env.DEV && import.meta.env.VITE_APP_DEV_USERNAME) || ""),
+  password: (!adding && import.meta.env.DEV && import.meta.env.VITE_APP_DEV_PASSWORD) || ""
 });
 
 async function checkUsername(btn: ILoadingButton) {
@@ -195,9 +209,9 @@ const LEGACY_URL = "https://legacy.ownclipboard.com";
 
 <template>
   <AuthPanel>
-    <h2 class="text-2xl font-semibold tracking-tight text-fg">Sign in</h2>
+    <h2 class="text-2xl font-semibold tracking-tight text-fg">{{ adding ? "Add account" : "Sign in" }}</h2>
     <p class="mt-1 text-sm text-muted">
-      <template v-if="step === 'username'">Enter your username to continue.</template>
+      <template v-if="step === 'username'">{{ adding ? "Enter the username of the account to add." : "Enter your username to continue." }}</template>
       <template v-else-if="step === 'code'">Enter the code from your authenticator app.</template>
       <template v-else-if="step === 'recover'">Enter the recovery code you saved when you set it up.</template>
       <template v-else-if="step === 'recovered'">You're in. Two-factor is off.</template>
@@ -206,6 +220,10 @@ const LEGACY_URL = "https://legacy.ownclipboard.com";
 
     <p v-if="sessionExpired && step === 'username'" class="mt-4 rounded-lg border border-warn/30 bg-warn-soft px-3 py-2 text-sm text-warn">
       Your session ended. Sign in to carry on.
+    </p>
+
+    <p v-if="adding && addingTo" class="mt-4 text-sm text-muted">
+      <RouterLink to="/clipboard" class="font-medium text-accent underline underline-offset-4">Back to {{ addingTo }}</RouterLink>
     </p>
 
     <form v-if="step === 'username'" class="mt-8 space-y-4" @submit.prevent>

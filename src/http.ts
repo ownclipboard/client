@@ -1,7 +1,7 @@
 import axios from "axios";
 import config from "./config";
 import { $alert } from "./components/ws-alert/ws-alert";
-import { $localStorage } from "./stores/native";
+import { activeToken } from "./accounts";
 import { endSession } from "./session";
 
 /**
@@ -22,17 +22,27 @@ export const $http = axios.create({
   headers: {
     "Content-Type": "application/json",
     Accept: "application/json",
-    "oc-token": $localStorage.get("token")
+    "oc-token": activeToken()
   }
 });
 
 /**
- * Store the session token and use it on every following request. The instance
- * reads the token once at startup, so anything that issues a new one mid-session
- * has to put it here or the next request goes out with the dead one.
+ * Config for a request sent as an account other than the one in front, used to
+ * keep a background account's session alive and to find out whose a freshly
+ * issued token is. `background` is read by the interceptor below: a 401 for an
+ * account the user is not looking at must not sign them out of the one they are.
+ */
+export function asAccount(token: string) {
+  return { headers: { "oc-token": token }, background: true } as any;
+}
+
+/**
+ * Use this token on every following request. The instance reads the token once
+ * at startup, so anything that issues a new one mid-session has to put it here
+ * or the next request goes out with the dead one. Storing it against an account
+ * is the caller's job: only they know which account it belongs to.
  */
 export function setAuthToken(token: string) {
-  $localStorage.set("token", token);
   const headers = $http.defaults.headers as any;
   headers["oc-token"] = token;
   if (headers.common) headers.common["oc-token"] = token;
@@ -90,7 +100,13 @@ $http.interceptors.response.use((response) => {
    * The error carries on to the caller either way: loading buttons still have a
    * rejection to stop on, and swallowing it here would hand them a success.
    */
-  if (error?.response?.status === 401 && $localStorage.get("token") && !isLoginRequest(error?.config?.url ?? "")) {
+  const config = error?.config as { url?: string; background?: boolean } | undefined;
+  if (
+    error?.response?.status === 401 &&
+    activeToken() &&
+    !config?.background &&
+    !isLoginRequest(config?.url ?? "")
+  ) {
     endSession({ expired: true });
   }
 

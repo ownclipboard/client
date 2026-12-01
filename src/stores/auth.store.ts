@@ -6,13 +6,12 @@ import type { components } from "../types/api";
 import { askToConfirm } from "../components/ConfirmHandler";
 import { logout, logoutEverywhere } from "../services/auth.service";
 
-export type AuthUser = {
-  email?: string;
-  /** Only a confirmed address can reset the password, so the app nags until it is. */
-  emailVerified?: boolean;
-  username: string;
-  plan?: "free" | "pro";
-};
+/**
+ * Taken from the spec rather than written out again: it carries `publicId`,
+ * which is what the account list is keyed by, and a hand-written copy had been
+ * quietly dropping it on every ping.
+ */
+export type AuthUser = components["schemas"]["AuthUser"];
 
 /** What `ping` reports about the account's file storage. */
 export type StorageSummary = components["schemas"]["StorageSummary"];

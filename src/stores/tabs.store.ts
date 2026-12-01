@@ -1,10 +1,13 @@
 import { $localStorage, $sessionStorage } from "./native";
+import { activeId } from "../accounts";
+import { tabKeyFor } from "../session";
 import { computed, ref } from "vue";
 import { OwnFolder } from "../types/models.types";
 import { $http } from "../http";
 
-// Slug of the folder currently shown in the clipboard.
-export const currentTab = $sessionStorage.persistedRef("currentTab", "clipboard");
+// Slug of the folder currently shown in the clipboard, kept per account: a
+// switch reloads into the same tab, and account B must not open on A's folder.
+export const currentTab = $sessionStorage.persistedRef(tabKeyFor(activeId()), "clipboard");
 
 // The old "open tabs" strip is gone; drop its persisted state.
 $localStorage.remove("tabs");

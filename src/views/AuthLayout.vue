@@ -13,7 +13,7 @@ import Spinner from "../components/ui/Spinner.vue";
 import Button from "../components/ui/Button.vue";
 import Brand from "../components/shell/Brand.vue";
 import { useAuthUser } from "../stores/auth.store";
-import { refreshAuthData } from "../services/auth.service";
+import { refreshAuthData, touchStaleAccounts } from "../services/auth.service";
 import { getFolders } from "../stores/tabs.store";
 import { loadSpaces } from "../stores/spaces.store";
 import { startRealtime, stopRealtime } from "../services/realtime.service";
@@ -49,6 +49,9 @@ async function boot() {
   loadSpaces().catch(() => undefined);
   // Live updates are an enhancement: a failure here leaves the app as it was.
   startRealtime(authUser.realtime).catch(() => undefined);
+  // The accounts nobody is looking at: using a session is what holds it open,
+  // and one that is never switched to is never used. Failures are its own.
+  touchStaleAccounts();
 }
 
 /**

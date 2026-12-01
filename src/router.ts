@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory, RouteRecordRaw } from "vue-router";
 import Index from "./views/Index.vue";
 import AuthLayout from "./views/AuthLayout.vue";
-import { $localStorage } from "./stores/native";
+import { activeToken } from "./accounts";
 
 /**
  * Settings used to be a single page holding its section in "?tab=", so an old
@@ -16,6 +16,9 @@ const SETTINGS_TABS: Record<string, string> = {
 
 const routes: Array<RouteRecordRaw> = [
   { path: "/", name: "index", component: Index, meta: { title: "Sign in" } },
+  // The sign-in form again, for a browser that is already holding an account.
+  // Signing in there adds to the list rather than replacing what is in it.
+  { path: "/add-account", name: "add-account", component: Index, meta: { title: "Add account" } },
   { path: "/signup", name: "signup", component: () => import("./views/Signup.vue"), meta: { title: "Create account" } },
   {
     path: "/forgot-password",
@@ -41,7 +44,7 @@ const routes: Array<RouteRecordRaw> = [
     component: () => import("./views/PublicPricing.vue"),
     meta: { title: "Plans" },
     // Someone already signed in wants the page that manages their subscription.
-    beforeEnter: () => ($localStorage.get("token") ? { name: "pricing" } : true)
+    beforeEnter: () => (activeToken() ? { name: "pricing" } : true)
   },
 
   {

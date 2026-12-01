@@ -1,8 +1,8 @@
-import { $http, setAuthToken } from "../http";
+import { $http, asAccount, setAuthToken } from "../http";
+import { activeToken, markExpired, rememberAccount, replaceActiveToken, setActive, staleAccounts } from "../accounts";
 import type { AuthUser, AuthUserStore, StorageSummary } from "../stores/auth.store";
 import type { SubStat } from "../types/models.types";
 import type { components } from "../types/api";
-import { $localStorage } from "../stores/native";
 
 type PingResponse = {
   /** Null when the token no longer identifies anyone. */
@@ -24,7 +24,7 @@ export type AuthRefresh = "ok" | "signed-out" | "unreachable";
 export async function refreshAuthData(st: AuthUserStore): Promise<AuthRefresh> {
   // No token means signed out, and no api is needed to know it. Asking anyway
   // would strand the browser on a network error while the answer is already in.
-  if (!$localStorage.get("token")) {
+  if (!activeToken()) {
     st.clearSession();
     return "signed-out";
   }
@@ -38,6 +38,11 @@ export async function refreshAuthData(st: AuthUserStore): Promise<AuthRefresh> {
       st.clearSession();
       return "signed-out";
     }
+
+    // Also how a row stays current, and how a token from before the registry
+    // existed moves into it: the ping is the first thing that can name it.
+    rememberAccount(user, activeToken());
+    setActive(user.publicId);
 
     st.data = user;
     st.storage = storage;
@@ -111,6 +116,7 @@ export async function changePassword(currentPassword: string, newPassword: strin
     newPassword
   });
   setAuthToken(res.token);
+  replaceActiveToken(res.token);
   return res;
 }
 
@@ -232,7 +238,7 @@ export type LoginResult =
   | { status: "signed-in"; plan: "free" | "pro" | null; twoFactorDisabled: boolean }
   | { status: "code-required"; challenge: string };
 
-function finishLogin(res: components["schemas"]["LoginResponse"]): LoginResult {
+async function finishLogin(res: components["schemas"]["LoginResponse"]): Promise<LoginResult> {
   if (res.twoFactorRequired && res.challenge) return { status: "code-required", challenge: res.challenge };
 
   // A 200 with neither a token nor a challenge is nothing anyone can act on.
@@ -241,10 +247,49 @@ function finishLogin(res: components["schemas"]["LoginResponse"]): LoginResult {
     throw { response: { status: 500, data: { error: "The server did not return a sign-in token." } } };
   }
 
-  $localStorage.set("token", res.token);
+  // `auth/login` hands over a token and nothing else, and this browser may
+  // already be holding other accounts, so ask whose it is before filing it.
+  // Until that answers there is nowhere to put it: the list is keyed by account.
+  const account = await getAccount(res.token);
+  rememberAccount(account, res.token);
+  setActive(account.publicId);
+  setAuthToken(res.token);
   // Only `auth/2fa/recover` sets this, and only the screen that sent someone
   // there can explain why the factor it just asked about is gone.
   return { status: "signed-in", plan: res.plan ?? null, twoFactorDisabled: !!res.twoFactorDisabled };
+}
+
+/**
+ * Who a token belongs to. `publicId` is what the account list is keyed by, and
+ * `auth/login` does not return it, so this is how a freshly issued token gets
+ * a name to be filed under.
+ */
+export function getAccount(token?: string) {
+  return $http.get<any, components["schemas"]["AccountResponse"]>("/account", token ? asAccount(token) : undefined);
+}
+
+/**
+ * Keep the accounts nobody is looking at from being dropped for inactivity.
+ *
+ * A session goes after 30 days unused and only being used holds it open, so an
+ * account that is signed in but never switched to would quietly lapse. Once a
+ * day each is enough: a page load happens many times an hour, which is the
+ * mobile reading of "at launch" and far too often here. It buys time rather
+ * than immortality — nothing moves the token's own 90 day expiry, which is why
+ * a row has to be able to say it ended.
+ */
+export async function touchStaleAccounts() {
+  await Promise.all(
+    staleAccounts().map(async (account) => {
+      try {
+        rememberAccount(await getAccount(account.token), account.token);
+      } catch (e: any) {
+        // Only the api saying no means the token is finished. A request that
+        // never arrived says nothing, so that row is left to be tried again.
+        if (e?.response?.status === 401) markExpired(account.publicId);
+      }
+    })
+  );
 }
 
 /** Log in. Stores the token unless the account still owes a code. */
